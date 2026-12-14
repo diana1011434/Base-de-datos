@@ -37,6 +37,10 @@ Versión interactiva (laboratorio y quiz): https://diana1011434.github.io/Base-d
 - **Ransomware:** Los ataques que cifran servidores se superan solo si hay respaldos recientes, probados y guardados fuera del servidor.
 - **RPO y RTO:** El negocio define cuántos datos puede perder (RPO) y cuánto tiempo puede estar caído (RTO); el DBA diseña los respaldos para cumplirlos.
 
+## Material de clase
+
+- [Laboratorio con Oracle XE: respaldo y restauración con RMAN (laboratorio A)](../../material/semana-13/laboratorio-oracle-xe.pdf) (PDF, 0.2 MB)
+
 ## Explicación
 
 ### Tipos de respaldo

@@ -37,6 +37,10 @@ Versión interactiva (laboratorio y quiz): https://diana1011434.github.io/Base-d
 - **Una consulta que tarda 30 segundos:** Con miles de usuarios, una sola consulta mal escrita puede bloquear la aplicación entera. Leer planes de ejecución es la habilidad que más se valora en un DBA.
 - **Bloqueos:** Dos cajeros que actualizan el mismo producto al tiempo: el motor usa bloqueos para que el stock no quede mal.
 
+## Material de clase
+
+- [Laboratorio con Oracle XE: optimización del rendimiento (laboratorio B)](../../material/semana-14/laboratorio-oracle-xe.pdf) (PDF, 0.2 MB)
+
 ## Explicación
 
 ### Plan de ejecución
