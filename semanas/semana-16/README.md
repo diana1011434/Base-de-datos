@@ -31,6 +31,11 @@ Versión interactiva (laboratorio y quiz): https://diana1011434.github.io/Base-d
 | 90 min | Repaso integral con ejercicios en el servidor y en la consola |
 | 15 min | Indicaciones del parcial final |
 
+## ¿Dónde se usa esto?
+
+- **Servicios 24/7:** Pagos en línea, hospitales y aerolíneas no pueden detenerse: usan réplicas que toman el control si el servidor principal falla.
+- **Nube:** Azure SQL y Amazon RDS ofrecen alta disponibilidad administrada, pero los conceptos son los mismos.
+
 ## Explicación
 
 ### Log shipping
@@ -49,6 +54,26 @@ Copia datos (no toda la base) a otros servidores: útil para reportes o sucursal
 
 Se escoge según el RPO, el RTO y el presupuesto. Ninguna solución de alta disponibilidad reemplaza los respaldos: un DELETE accidental también se replica.
 
+## Diagrama: Grupo de disponibilidad Always On
+
+```mermaid
+flowchart LR
+  APP["Aplicación"] --> LIS["Listener"]
+  LIS --> P[("Primaria<br>lectura y escritura")]
+  P -- "envía el log (sincrónico)" --> S1[("Secundaria 1<br>conmutación automática")]
+  P -- "envía el log (asincrónico)" --> S2[("Secundaria 2<br>otra sede, reportes")]
+```
+
+## Diagrama: Comparación de soluciones
+
+```mermaid
+flowchart TD
+  A["Alta disponibilidad"] --> B["Log shipping: respaldos de log copiados y restaurados; conmutación manual"]
+  A --> C["Replicación: copia tablas o datos a otros servidores"]
+  A --> D["Always On AG: réplicas de bases con conmutación automática"]
+  A --> E["Failover cluster: la instancia completa cambia de nodo"]
+```
+
 ## Código de ejemplo
 
 ```sql
@@ -64,6 +89,89 @@ RESTORE LOG Tienda
 FROM DISK = '/var/opt/mssql/backup/envio/tienda_log_1500.trn'
 WITH STANDBY = '/var/opt/mssql/backup/envio/tienda_undo.tuf';
 ```
+
+## Ejemplos resueltos
+
+### Ejemplo 1: Estado de un grupo de disponibilidad
+
+Consulta qué réplica es primaria y si están sincronizadas.
+
+```sql
+SELECT ar.replica_server_name,
+       ars.role_desc,
+       drs.synchronization_state_desc,
+       drs.log_send_queue_size
+FROM sys.dm_hadr_availability_replica_states ars
+JOIN sys.availability_replicas ar ON ar.replica_id = ars.replica_id
+JOIN sys.dm_hadr_database_replica_states drs ON drs.replica_id = ars.replica_id;
+```
+
+Salida / resultado:
+
+```text
+sql01  PRIMARY    SYNCHRONIZED  0
+sql02  SECONDARY  SYNCHRONIZED  0
+```
+
+**Por qué funciona:** log_send_queue_size alto indica que la secundaria va atrasada.
+
+## Ejercicios de práctica (6)
+
+Intenta cada uno antes de abrir la solución.
+
+### Básico
+
+1. Diferencia entre alta disponibilidad y recuperación ante desastres.
+
+<details><summary>Ver solución</summary>
+
+Alta disponibilidad: seguir funcionando ante una falla local en segundos. Recuperación: volver a operar después de un desastre mayor, quizá en otra sede.
+
+</details>
+
+2. ¿Qué hace el listener?
+
+<details><summary>Ver solución</summary>
+
+Es el nombre y la IP a los que se conecta la aplicación; siempre apunta a la réplica primaria.
+
+</details>
+
+### Intermedio
+
+3. ¿Qué solución recomiendas para una tienda pequeña con RTO de 4 horas y presupuesto bajo?
+
+<details><summary>Ver solución</summary>
+
+Log shipping o respaldos frecuentes con restauración probada.
+
+</details>
+
+4. ¿Por qué la réplica sincrónica puede hacer más lentas las transacciones?
+
+<details><summary>Ver solución</summary>
+
+Porque la primaria espera la confirmación de la secundaria antes de confirmar cada transacción.
+
+</details>
+
+### Avanzado
+
+5. Configura log shipping entre dos contenedores Docker de SQL Server (respaldo, copia y restauración con NORECOVERY).
+
+<details><summary>Ver solución</summary>
+
+Respaldo completo restaurado con NORECOVERY en el secundario y luego cada respaldo de log restaurado en orden.
+
+</details>
+
+6. Plan de continuidad de tu proyecto: escenario de falla, solución elegida, RPO/RTO y pasos de conmutación.
+
+<details><summary>Ver solución</summary>
+
+Incluye quién decide la conmutación y cómo se vuelve a la normalidad.
+
+</details>
 
 ## Taller en clase
 
@@ -87,3 +195,5 @@ Soluciones de alta disponibilidad de SQL Server en Linux (Microsoft Learn).
 
 - [Alta disponibilidad de SQL Server en Linux](https://learn.microsoft.com/es-es/sql/linux/sql-server-linux-business-continuity-dr)
 - [Buscar en YouTube: always on availability groups sql server explicacion](https://www.youtube.com/results?search_query=always+on+availability+groups+sql+server+explicacion)
+- [Buscar en YouTube: always on availability groups explicacion](https://www.youtube.com/results?search_query=always+on+availability+groups+explicacion)
+- [Buscar en YouTube: log shipping sql server](https://www.youtube.com/results?search_query=log+shipping+sql+server)

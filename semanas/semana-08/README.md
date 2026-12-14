@@ -32,6 +32,15 @@ Versión interactiva (laboratorio y quiz): https://diana1011434.github.io/Base-d
 | 60 min | Laboratorio: vistas e índices en la consola |
 | 15 min | Quiz |
 
+## ¿Dónde se usa esto?
+
+- **Consultas lentas:** La causa número uno de lentitud es la falta de índices adecuados.
+- **Seguridad con vistas:** Recursos humanos ve los salarios; el resto ve una vista sin esa columna.
+
+## Material de clase
+
+- [Taller de administración de SQL Server: instancias, estructuras, particiones y seguridad](../../material/semana-08/taller-dba-sql-server.html) (página web, 0.0 MB)
+
 ## Explicación
 
 ### Índices
@@ -49,6 +58,28 @@ Una vista es una consulta guardada con nombre. Simplifica consultas complejas y 
 ### Sinónimos y secuencias
 
 Un **sinónimo** es un alias para un objeto (incluso de otra base o servidor). Una **secuencia** genera números consecutivos independientes de una tabla, útil para consecutivos de facturas.
+
+## Diagrama: Índice como árbol B
+
+Para encontrar el 620 se leen 3 páginas, no la tabla completa.
+
+```mermaid
+flowchart TD
+  R["raíz: 500"] --> A["1 - 499"]
+  R --> B["500 - 999"]
+  A --> A1["hojas: 1 ... 250"]
+  A --> A2["hojas: 251 ... 499"]
+  B --> B1["hojas: 500 ... 750"]
+  B --> B2["hojas: 751 ... 999"]
+```
+
+## Diagrama: Scan contra Seek
+
+```mermaid
+flowchart LR
+  Q["WHERE ciudad = 'Cali'"] --> S1["Sin índice: Table Scan<br>lee todas las filas"]
+  Q --> S2["Con índice en ciudad: Index Seek<br>va directo a las filas"]
+```
 
 ## Código de ejemplo
 
@@ -73,6 +104,105 @@ CREATE SEQUENCE ventas.seq_factura START WITH 1000 INCREMENT BY 1;
 SELECT NEXT VALUE FOR ventas.seq_factura;
 ```
 
+## Ejemplos resueltos
+
+### Ejemplo 1: Medir el efecto de un índice
+
+Compara lecturas antes y después.
+
+```sql
+SET STATISTICS IO ON;
+SELECT id, total FROM ventas.facturas WHERE id_cliente = 4521;
+-- Table 'facturas'. Scan count 1, logical reads 1840
+
+CREATE NONCLUSTERED INDEX IX_facturas_cliente
+    ON ventas.facturas (id_cliente) INCLUDE (total);
+
+SELECT id, total FROM ventas.facturas WHERE id_cliente = 4521;
+-- Table 'facturas'. Scan count 1, logical reads 3
+```
+
+**Por qué funciona:** el índice de cobertura (INCLUDE) contiene todo lo que pide la consulta: no hay que ir a la tabla.
+
+## Ejercicios de práctica (8)
+
+Intenta cada uno antes de abrir la solución.
+
+### Básico
+
+1. ¿Qué columnas suelen necesitar índice?
+
+<details><summary>Ver solución</summary>
+
+Las usadas en WHERE, JOIN y ORDER BY con alta selectividad, y las FK.
+
+</details>
+
+2. Crea una vista con nombre y ciudad de los clientes.
+
+<details><summary>Ver solución</summary>
+
+`CREATE VIEW v_clientes AS SELECT nombre, ciudad FROM clientes;`
+
+</details>
+
+3. ¿Qué es un sinónimo?
+
+<details><summary>Ver solución</summary>
+
+Un alias para un objeto, incluso de otra base o servidor.
+
+</details>
+
+### Intermedio
+
+4. Crea un índice compuesto para la consulta: WHERE ciudad = ? ORDER BY apellido.
+
+<details><summary>Ver solución</summary>
+
+`CREATE INDEX IX_cli_ciudad_apellido ON clientes(ciudad, apellido);`
+
+</details>
+
+5. Reescribe para que use el índice: `WHERE YEAR(fecha) = 2027`.
+
+<details><summary>Ver solución</summary>
+
+`WHERE fecha >= '2027-01-01' AND fecha < '2028-01-01'`
+
+</details>
+
+6. Crea una secuencia para el consecutivo de facturas que empiece en 1000.
+
+<details><summary>Ver solución</summary>
+
+`CREATE SEQUENCE seq_factura START WITH 1000 INCREMENT BY 1;`
+
+</details>
+
+### Avanzado
+
+7. Encuentra índices que nunca se usan.
+
+<details><summary>Ver solución</summary>
+
+```sql
+SELECT OBJECT_NAME(i.object_id) tabla, i.name
+FROM sys.indexes i
+LEFT JOIN sys.dm_db_index_usage_stats s ON s.object_id = i.object_id AND s.index_id = i.index_id
+WHERE OBJECTPROPERTY(i.object_id, 'IsUserTable') = 1 AND s.index_id IS NULL;
+```
+
+</details>
+
+8. Vista con WITH SCHEMABINDING e índice agrupado (vista indexada) para el total de ventas por producto.
+
+<details><summary>Ver solución</summary>
+
+La vista debe usar COUNT_BIG(*) y nombres de dos partes; luego CREATE UNIQUE CLUSTERED INDEX sobre ella.
+
+</details>
+
 ## Taller en clase
 
 1. Crea los índices que necesitan las consultas más frecuentes de tu proyecto y justifica cada uno.
@@ -96,3 +226,5 @@ Guía de diseño de índices de SQL Server (Microsoft Learn).
 
 - [Guía de arquitectura y diseño de índices](https://learn.microsoft.com/es-es/sql/relational-databases/sql-server-index-design-guide)
 - [Buscar en YouTube: indices clustered nonclustered sql server](https://www.youtube.com/results?search_query=indices+clustered+nonclustered+sql+server)
+- [Buscar en YouTube: indices sql server clustered nonclustered](https://www.youtube.com/results?search_query=indices+sql+server+clustered+nonclustered)
+- [Buscar en YouTube: vistas sql server](https://www.youtube.com/results?search_query=vistas+sql+server)

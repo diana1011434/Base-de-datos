@@ -1,0 +1,664 @@
+<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Taller de administración de SQL Server: instancias, estructuras, particiones y seguridad</title><style>body{font-family:system-ui,Segoe UI,sans-serif;max-width:900px;margin:0 auto;padding:24px;line-height:1.6;color:#1d1b26}h1,h2,h3{color:#4b1f7e}pre{background:#f4effa;padding:12px;border-radius:8px;overflow:auto}code{font-family:Consolas,monospace;font-variant-ligatures:none}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:6px}</style></head><body><h1>Taller de Administración de Bases de Datos en SQL Server</h1>
+<h2>Objetivo general</h2>
+<p>Que el participante sea capaz de instanciar, estructurar, particionar, asegurar y administrar el acceso a una base de datos en Microsoft SQL Server, aplicando buenas prácticas de nivel profesional mediante casos de uso prácticos.</p>
+<h2>Herramientas requeridas</h2>
+<ul>
+<li>SQL Server 2019 o 2022 (Developer/Standard/Enterprise) o SQL Server en Azure VM</li>
+<li>SQL Server Management Studio (SSMS) — equivalente funcional a Oracle Enterprise Manager</li>
+<li>SQL Server Configuration Manager</li>
+<li>Opcional: Azure Data Studio</li>
+</ul>
+<blockquote>
+<p><strong>Nota de equivalencias Oracle → SQL Server</strong>, ya que la guía original está pensada en términos de Oracle:
+- Oracle Enterprise Manager → <strong>SSMS + SQL Server Configuration Manager + SQL Server Management Studio Activity Monitor</strong>
+- Clusters (Oracle index clusters) → <strong>Filegroups / Índices agrupados (clustered) / Always On Availability Groups</strong>
+- Snapshots (Oracle materialized views) → <strong>Database Snapshots / Indexed Views</strong>
+- DB Links → <strong>Linked Servers</strong>
+- Roles/Perfiles de Oracle → <strong>Roles de servidor y de base de datos + Login Policies</strong></p>
+</blockquote>
+<hr />
+<h2>MÓDULO 1 — Metodología de instalación e instanciación de SQL Server</h2>
+<h3>1.1 Planeación previa</h3>
+<p>Antes de instanciar, se debe definir:
+1. <strong>Edición</strong>: Express, Standard, Enterprise, Developer.
+2. <strong>Modo de autenticación</strong>: Windows / Mixto.
+3. <strong>Collation</strong> del servidor (ej. <code>Modern_Spanish_CI_AS</code> o <code>SQL_Latin1_General_CP1_CI_AS</code>).
+4. <strong>Ubicación de archivos</strong>: separar unidades para datos (<code>.mdf</code>), logs (<code>.ldf</code>) y tempdb.
+5. <strong>Memoria máxima del servidor</strong> (evitar que consuma toda la RAM del SO).
+6. <strong>Cuentas de servicio</strong> (Managed Service Account recomendado en producción).</p>
+<h3>1.2 Proceso de instalación en Windows (resumen)</h3>
+<ol>
+<li>Ejecutar <code>setup.exe</code> → <strong>Installation → New SQL Server stand-alone installation</strong>.</li>
+<li>Elegir características: Database Engine Services, SSMS (aparte, se descarga independiente desde 2016+).</li>
+<li>Configurar <strong>Instance Configuration</strong>: instancia default (<code>MSSQLSERVER</code>) o nombrada (<code>SRVBD\VENTAS</code>).</li>
+<li>Configurar <strong>Server Configuration</strong> (cuentas de servicio) y <strong>Database Engine Configuration</strong>:</li>
+<li>Modo de autenticación</li>
+<li>Administradores SQL Server (sysadmin)</li>
+<li><code>tempdb</code>: número de archivos = núcleos lógicos (hasta 8)</li>
+<li>Finalizar instalación y validar con:</li>
+</ol>
+<pre><code class="language-sql">SELECT @@SERVERNAME AS Servidor, @@VERSION AS Version;
+SELECT name, state_desc FROM sys.databases;
+</code></pre>
+<h3>1.3 Configuración post-instalación con SQL Server Configuration Manager (Windows)</h3>
+<ul>
+<li>Habilitar protocolos: <strong>TCP/IP</strong>, deshabilitar Named Pipes si no se requiere.</li>
+<li>Fijar puerto estático (por defecto 1433).</li>
+<li>Configurar el <strong>SQL Server Browser</strong> si se usan instancias nombradas.</li>
+<li>Reiniciar el servicio tras cambios de red.</li>
+</ul>
+<h3>1.4 Instanciación en Linux (instalación nativa, recomendada para este taller)</h3>
+<p>Microsoft soporta SQL Server 2022 de forma nativa sobre <strong>Ubuntu, Red Hat Enterprise Linux (RHEL) y SUSE (SLES)</strong>. La instanciación aquí no usa un asistente gráfico: se hace por línea de comandos, lo cual además refuerza el concepto de administración real de un servidor.</p>
+<pre><code class="language-bash"># 1. Importar la clave y el repositorio de Microsoft (Ubuntu 22.04)
+curl -fsSL https://packages.microsoft.com/keys/microsoft.asc | sudo gpg --dearmor -o /usr/share/keyrings/microsoft-prod.gpg
+curl -fsSL https://packages.microsoft.com/config/ubuntu/22.04/mssql-server-2022.list | sudo tee /etc/apt/sources.list.d/mssql-server.list
+
+# 2. Instalar el motor
+sudo apt update
+sudo apt install -y mssql-server
+
+# 3. Configurar la instancia (equivalente al asistente gráfico de Windows)
+sudo /opt/mssql/bin/mssql-conf setup
+# Pide: edición (Developer = gratis), contraseña de sa, acepta EULA
+
+# 4. Verificar el servicio (equivalente a &quot;Servicios de Windows&quot;)
+systemctl status mssql-server
+
+# 5. Instalar herramientas cliente (sqlcmd), equivalente a abrir una consulta en SSMS
+sudo apt install -y mssql-tools18 unixodbc-dev
+/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P '&lt;tu_password&gt;' -C
+</code></pre>
+<p><strong>Equivalencias clave Linux ↔ Windows para la instanciación:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Concepto</th>
+<th>Windows</th>
+<th>Linux</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Asistente de instalación</td>
+<td><code>setup.exe</code> gráfico</td>
+<td><code>apt install mssql-server</code> + <code>mssql-conf setup</code></td>
+</tr>
+<tr>
+<td>Configuration Manager</td>
+<td>Consola gráfica MMC</td>
+<td><code>/opt/mssql/bin/mssql-conf</code> + <code>systemctl</code></td>
+</tr>
+<tr>
+<td>Servicio de Windows</td>
+<td><code>services.msc</code></td>
+<td><code>systemctl status/start/stop mssql-server</code></td>
+</tr>
+<tr>
+<td>Logs del motor</td>
+<td>Visor de eventos / ERRORLOG</td>
+<td><code>/var/opt/mssql/log/errorlog</code></td>
+</tr>
+<tr>
+<td>Puerto y red</td>
+<td>SQL Server Configuration Manager</td>
+<td><code>mssql-conf set network.tcpport 1433</code></td>
+</tr>
+<tr>
+<td>Herramienta cliente</td>
+<td>SSMS</td>
+<td><code>sqlcmd</code>, Azure Data Studio, o SSMS remoto desde Windows apuntando a la IP de la VM</td>
+</tr>
+</tbody>
+</table>
+<h3>🔧 Caso de uso 1</h3>
+<p><strong>Escenario:</strong> La empresa "TecnoAndina S.A." requiere una instancia nombrada <code>SRVBD\VENTAS</code> para separar el motor de ventas del de nómina, en modo de autenticación mixta, con collation <code>Modern_Spanish_CI_AS</code>.</p>
+<p><strong>Actividad:</strong>
+1. Instalar (o simular en una VM) la instancia nombrada.
+2. Configurar el puerto TCP 1434 para esta instancia mediante Configuration Manager.
+3. Verificar conectividad remota con:</p>
+<pre><code class="language-sql">SELECT SERVERPROPERTY('InstanceName') AS Instancia,
+       SERVERPROPERTY('Collation') AS Collation,
+       SERVERPROPERTY('IsIntegratedSecurityOnly') AS SoloWindows;
+</code></pre>
+<hr />
+<h2>MÓDULO 2 — Estructuras lógicas</h2>
+<h3>2.1 Tablas</h3>
+<pre><code class="language-sql">CREATE DATABASE Ventas;
+GO
+USE Ventas;
+GO
+
+CREATE TABLE dbo.Cliente (
+    IdCliente     INT IDENTITY(1,1) PRIMARY KEY,
+    Nombre        VARCHAR(100) NOT NULL,
+    Documento     VARCHAR(20)  NOT NULL UNIQUE,
+    FechaRegistro DATETIME2    DEFAULT SYSDATETIME(),
+    Correo        VARCHAR(150) NULL
+);
+</code></pre>
+<h3>2.2 Índices</h3>
+<pre><code class="language-sql">-- Índice no agrupado para búsquedas frecuentes por correo
+CREATE NONCLUSTERED INDEX IX_Cliente_Correo ON dbo.Cliente(Correo);
+
+-- Índice único filtrado (solo aplica a filas no nulas)
+CREATE UNIQUE INDEX IX_Cliente_Correo_Unico
+    ON dbo.Cliente(Correo)
+    WHERE Correo IS NOT NULL;
+
+-- Índice columnstore para reportes analíticos
+CREATE COLUMNSTORE INDEX IX_CS_Ventas ON dbo.DetalleVenta;
+</code></pre>
+<h3>2.3 Secuencias (equivalente a <code>CREATE SEQUENCE</code> de Oracle)</h3>
+<pre><code class="language-sql">CREATE SEQUENCE dbo.Seq_Factura
+    START WITH 1000
+    INCREMENT BY 1
+    MINVALUE 1000
+    NO CYCLE;
+
+INSERT INTO dbo.Factura (IdFactura, IdCliente)
+VALUES (NEXT VALUE FOR dbo.Seq_Factura, 1);
+</code></pre>
+<h3>2.4 Sinónimos</h3>
+<pre><code class="language-sql">CREATE SYNONYM dbo.Clientes FOR dbo.Cliente;
+SELECT * FROM dbo.Clientes;   -- alias transparente, útil para migraciones
+</code></pre>
+<h3>2.5 "Clusters" — Filegroups e índices agrupados</h3>
+<p>SQL Server no tiene <em>clusters</em> como Oracle, pero el concepto se resuelve con:
+- <strong>Índices clustered</strong> (ordenan físicamente los datos de la tabla).
+- <strong>Filegroups</strong> (agrupan archivos físicos para distribuir I/O).</p>
+<pre><code class="language-sql">ALTER DATABASE Ventas ADD FILEGROUP FG_Historico;
+
+ALTER DATABASE Ventas
+ADD FILE (
+    NAME = Ventas_Hist,
+    FILENAME = 'D:\SQLData\Ventas_Hist.ndf',
+    SIZE = 100MB, FILEGROWTH = 50MB
+) TO FILEGROUP FG_Historico;
+</code></pre>
+<h3>2.6 Vistas</h3>
+<pre><code class="language-sql">CREATE VIEW dbo.VW_ClientesActivos AS
+SELECT IdCliente, Nombre, Correo
+FROM dbo.Cliente
+WHERE FechaRegistro &gt;= DATEADD(YEAR, -1, GETDATE());
+</code></pre>
+<h3>2.7 "Snapshots" — Database Snapshots y vistas indexadas</h3>
+<pre><code class="language-sql">-- Snapshot de base de datos (copia de solo lectura en un punto en el tiempo)
+CREATE DATABASE Ventas_Snapshot_20260825
+ON (NAME = Ventas, FILENAME = 'D:\SQLSnap\Ventas_20260825.ss')
+AS SNAPSHOT OF Ventas;
+
+-- Vista indexada (equivalente funcional a materialized view)
+CREATE VIEW dbo.VW_TotalVentasMes WITH SCHEMABINDING AS
+SELECT YEAR(Fecha) AS Anio, MONTH(Fecha) AS Mes, SUM(Total) AS TotalMes, COUNT_BIG(*) AS Conteo
+FROM dbo.Factura
+GROUP BY YEAR(Fecha), MONTH(Fecha);
+
+CREATE UNIQUE CLUSTERED INDEX IX_VW_TotalVentasMes ON dbo.VW_TotalVentasMes(Anio, Mes);
+</code></pre>
+<h3>2.8 DB Links — Linked Servers</h3>
+<pre><code class="language-sql">EXEC sp_addlinkedserver
+    @server = 'SRV_NOMINA',
+    @srvproduct = '',
+    @provider = 'SQLNCLI',
+    @datasrc = 'SRVBD\NOMINA';
+
+EXEC sp_addlinkedsrvlogin
+    @rmtsrvname = 'SRV_NOMINA',
+    @useself = 'FALSE',
+    @locallogin = NULL,
+    @rmtuser = 'usr_link',
+    @rmtpassword = 'Clave$Segura1';
+
+SELECT * FROM SRV_NOMINA.RRHH.dbo.Empleado;
+</code></pre>
+<h3>🔧 Caso de uso 2</h3>
+<p><strong>Escenario:</strong> El área comercial necesita consultar en tiempo real el total de ventas del mes sin recalcular en cada consulta, y el área de auditoría requiere una copia congelada de la base al cierre contable.</p>
+<p><strong>Actividad:</strong>
+1. Crear la vista indexada <code>VW_TotalVentasMes</code>.
+2. Crear un snapshot <code>Ventas_Snapshot_Cierre</code> justo antes del cierre de mes.
+3. Comparar el rendimiento de una consulta agregada contra la tabla real vs. la vista indexada usando <code>SET STATISTICS TIME ON</code>.
+4. Configurar un Linked Server hacia una segunda instancia y traer datos de empleados relacionados a la factura (vendedor).</p>
+<hr />
+<h2>MÓDULO 3 — Particionamiento</h2>
+<p>El particionamiento en SQL Server se implementa con <strong>función de partición</strong> + <strong>esquema de partición</strong>, aplicados sobre una tabla o índice.</p>
+<pre><code class="language-sql">-- 1. Función de partición (por rango de fechas, por año)
+CREATE PARTITION FUNCTION PF_Factura_Anio (DATE)
+AS RANGE RIGHT FOR VALUES ('2024-01-01', '2025-01-01', '2026-01-01');
+
+-- 2. Filegroups de soporte
+ALTER DATABASE Ventas ADD FILEGROUP FG_2023;
+ALTER DATABASE Ventas ADD FILEGROUP FG_2024;
+ALTER DATABASE Ventas ADD FILEGROUP FG_2025;
+ALTER DATABASE Ventas ADD FILEGROUP FG_2026;
+
+-- 3. Esquema de partición
+CREATE PARTITION SCHEME PS_Factura_Anio
+AS PARTITION PF_Factura_Anio
+TO (FG_2023, FG_2024, FG_2025, FG_2026);
+
+-- 4. Tabla particionada
+CREATE TABLE dbo.Factura (
+    IdFactura   INT IDENTITY PRIMARY KEY NONCLUSTERED,
+    IdCliente   INT NOT NULL,
+    Fecha       DATE NOT NULL,
+    Total       DECIMAL(12,2)
+) ON PS_Factura_Anio(Fecha);
+
+-- 5. Verificar distribución de filas por partición
+SELECT $PARTITION.PF_Factura_Anio(Fecha) AS Particion, COUNT(*) AS Filas
+FROM dbo.Factura
+GROUP BY $PARTITION.PF_Factura_Anio(Fecha);
+</code></pre>
+<h3>Mantenimiento: SPLIT y MERGE</h3>
+<pre><code class="language-sql">-- Agregar una nueva partición para 2027
+ALTER PARTITION SCHEME PS_Factura_Anio NEXT USED FG_2026;
+ALTER PARTITION FUNCTION PF_Factura_Anio() SPLIT RANGE ('2027-01-01');
+
+-- Fusionar particiones antiguas
+ALTER PARTITION FUNCTION PF_Factura_Anio() MERGE RANGE ('2024-01-01');
+</code></pre>
+<h3>🔧 Caso de uso 3</h3>
+<p><strong>Escenario:</strong> La tabla <code>Factura</code> crece 5 millones de registros por año y los reportes históricos hacen lento el sistema transaccional.</p>
+<p><strong>Actividad:</strong>
+1. Particionar <code>Factura</code> por año como en el ejemplo.
+2. Cargar datos de prueba distribuidos en 2023-2026.
+3. Ejecutar un <code>SELECT</code> filtrado por año y validar con el plan de ejecución que solo se escanea la partición correspondiente (<em>partition elimination</em>).
+4. Purgar el año más antiguo usando <code>SWITCH PARTITION</code> hacia una tabla de staging antes de eliminarla.</p>
+<hr />
+<h2>MÓDULO 4 — Definición de seguridad y confidencialidad en la base de datos</h2>
+<h3>4.1 Niveles de seguridad</h3>
+<table>
+<thead>
+<tr>
+<th>Nivel</th>
+<th>Objeto</th>
+<th>Ejemplo</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Servidor</td>
+<td>Login, rol de servidor</td>
+<td><code>sysadmin</code>, <code>serveradmin</code></td>
+</tr>
+<tr>
+<td>Base de datos</td>
+<td>Usuario, rol de base de datos</td>
+<td><code>db_datareader</code>, <code>db_owner</code></td>
+</tr>
+<tr>
+<td>Objeto/esquema</td>
+<td>GRANT sobre tabla/vista/SP</td>
+<td><code>GRANT SELECT ON dbo.Cliente</code></td>
+</tr>
+<tr>
+<td>Columna</td>
+<td>Permisos granulares</td>
+<td><code>GRANT SELECT (Nombre) ON dbo.Cliente</code></td>
+</tr>
+<tr>
+<td>Fila</td>
+<td>Row-Level Security</td>
+<td>Filtro por usuario</td>
+</tr>
+</tbody>
+</table>
+<h3>4.2 Cifrado</h3>
+<pre><code class="language-sql">-- Cifrado de columna sensible (Always Encrypted se configura desde SSMS/Wizard)
+-- Cifrado transparente de datos (TDE)
+USE master;
+CREATE MASTER KEY ENCRYPTION BY PASSWORD = 'M@sterKey$2026!';
+CREATE CERTIFICATE Cert_TDE WITH SUBJECT = 'Certificado TDE Ventas';
+
+USE Ventas;
+CREATE DATABASE ENCRYPTION KEY
+WITH ALGORITHM = AES_256
+ENCRYPTION BY SERVER CERTIFICATE Cert_TDE;
+
+ALTER DATABASE Ventas SET ENCRYPTION ON;
+</code></pre>
+<h3>4.3 Enmascaramiento dinámico de datos (Dynamic Data Masking)</h3>
+<pre><code class="language-sql">ALTER TABLE dbo.Cliente
+ALTER COLUMN Documento ADD MASKED WITH (FUNCTION = 'partial(2,&quot;XXXXXX&quot;,2)');
+
+ALTER TABLE dbo.Cliente
+ALTER COLUMN Correo ADD MASKED WITH (FUNCTION = 'email()');
+</code></pre>
+<h3>4.4 Row-Level Security (confidencialidad por fila)</h3>
+<pre><code class="language-sql">CREATE SCHEMA Seguridad;
+GO
+CREATE FUNCTION Seguridad.fn_FiltroVendedor(@IdVendedor INT)
+RETURNS TABLE
+WITH SCHEMABINDING
+AS RETURN SELECT 1 AS Resultado
+WHERE @IdVendedor = CAST(SESSION_CONTEXT(N'IdVendedorActual') AS INT)
+   OR IS_MEMBER('db_owner') = 1;
+
+CREATE SECURITY POLICY Seguridad.PoliticaVentas
+ADD FILTER PREDICATE Seguridad.fn_FiltroVendedor(IdVendedor) ON dbo.Factura
+WITH (STATE = ON);
+</code></pre>
+<h3>4.5 Auditoría</h3>
+<pre><code class="language-sql">CREATE SERVER AUDIT Auditoria_Ventas
+TO FILE (FILEPATH = 'D:\SQLAudit\');
+ALTER SERVER AUDIT Auditoria_Ventas WITH (STATE = ON);
+
+CREATE DATABASE AUDIT SPECIFICATION AuditEsp_Ventas
+FOR SERVER AUDIT Auditoria_Ventas
+ADD (SELECT, INSERT, UPDATE, DELETE ON dbo.Cliente BY public)
+WITH (STATE = ON);
+</code></pre>
+<h3>🔧 Caso de uso 4</h3>
+<p><strong>Escenario:</strong> La tabla <code>Cliente</code> contiene el documento de identidad y correo de personas naturales, sujetos a la Ley de Protección de Datos. Solo el rol <code>db_owner</code> puede ver el dato completo; el resto del personal debe ver datos enmascarados, y todo cambio debe quedar auditado.</p>
+<p><strong>Actividad:</strong>
+1. Activar TDE sobre la base <code>Ventas</code>.
+2. Aplicar máscaras dinámicas a <code>Documento</code> y <code>Correo</code>.
+3. Configurar auditoría de cambios sobre <code>Cliente</code>.
+4. Probar el acceso con un login sin privilegios elevados y verificar que los datos aparecen enmascarados.</p>
+<hr />
+<h2>MÓDULO 5 — Inicios de sesión, usuarios, roles, grupos y privilegios</h2>
+<h3>5.1 Logins (nivel servidor)</h3>
+<pre><code class="language-sql">-- Login SQL Server
+CREATE LOGIN login_ventas WITH PASSWORD = 'V3nt@s#2026!',
+    CHECK_POLICY = ON, CHECK_EXPIRATION = ON, DEFAULT_DATABASE = Ventas;
+
+-- Login basado en grupo de Windows/AD
+CREATE LOGIN [DOMINIO\GG_Vendedores] FROM WINDOWS;
+</code></pre>
+<h3>5.2 Usuarios (nivel base de datos)</h3>
+<pre><code class="language-sql">USE Ventas;
+CREATE USER usr_ventas FOR LOGIN login_ventas;
+CREATE USER [DOMINIO\GG_Vendedores] FOR LOGIN [DOMINIO\GG_Vendedores];
+</code></pre>
+<h3>5.3 Roles</h3>
+<pre><code class="language-sql">-- Rol de base de datos personalizado
+CREATE ROLE rol_vendedor;
+GRANT SELECT, INSERT ON dbo.Factura TO rol_vendedor;
+GRANT SELECT ON dbo.Cliente TO rol_vendedor;
+
+ALTER ROLE rol_vendedor ADD MEMBER usr_ventas;
+
+-- Roles fijos de servidor (equivalente a privilegios de sistema)
+ALTER SERVER ROLE dbcreator ADD MEMBER login_ventas;
+
+-- Roles fijos de base de datos
+ALTER ROLE db_datareader ADD MEMBER usr_ventas;
+</code></pre>
+<h3>5.4 Privilegios granulares</h3>
+<pre><code class="language-sql">GRANT SELECT, UPDATE ON dbo.Cliente TO usr_ventas;
+DENY DELETE ON dbo.Factura TO usr_ventas;
+REVOKE UPDATE ON dbo.Cliente FROM usr_ventas;
+
+-- Privilegio a nivel de columna
+GRANT SELECT (Nombre, Correo) ON dbo.Cliente TO usr_ventas;
+
+-- Privilegio de ejecución de procedimiento
+GRANT EXECUTE ON dbo.sp_GenerarFactura TO rol_vendedor;
+</code></pre>
+<h3>🔧 Caso de uso 5</h3>
+<p><strong>Escenario:</strong> El sistema de Ventas tiene tres perfiles: <strong>Vendedor</strong> (crea facturas, no las borra), <strong>Supervisor</strong> (lee todo, aprueba descuentos) y <strong>Auditor</strong> (solo lectura total, sin poder ver documento de identidad completo).</p>
+<p><strong>Actividad:</strong>
+1. Crear 3 logins y sus usuarios asociados.
+2. Crear los roles <code>rol_vendedor</code>, <code>rol_supervisor</code>, <code>rol_auditor</code> con los privilegios descritos.
+3. Verificar con <code>EXECUTE AS USER = 'usr_auditor'</code> que un intento de <code>DELETE</code> sea rechazado.
+4. Documentar la matriz de privilegios resultante.</p>
+<hr />
+<h2>MÓDULO 6 — Autenticación</h2>
+<h3>6.1 Modos de autenticación</h3>
+<ul>
+<li><strong>Windows Authentication</strong>: usa el token de Active Directory / SO. Más seguro, sin contraseñas viajando por la red.</li>
+<li><strong>Modo mixto (SQL Server and Windows Authentication)</strong>: permite logins SQL además de Windows, necesario para aplicaciones que no están en el dominio.</li>
+</ul>
+<h3>6.2 Configuración</h3>
+<pre><code class="language-sql">-- Ver modo actual
+SELECT SERVERPROPERTY('IsIntegratedSecurityOnly') AS SoloWindows; -- 1 = solo Windows, 0 = mixto
+</code></pre>
+<p>El cambio de modo se realiza desde <strong>SSMS → Propiedades del servidor → Seguridad</strong>, o editando la clave de registro <code>LoginMode</code>, y requiere <strong>reiniciar el servicio</strong>.</p>
+<h3>6.3 Autenticación multifactor / Azure AD (entornos híbridos)</h3>
+<p>En SQL Server en Azure o Managed Instance se puede habilitar <strong>Azure Active Directory Authentication</strong>, agregando MFA a nivel de aplicación cliente (SSMS, ADO.NET).</p>
+<h3>🔧 Caso de uso 6</h3>
+<p><strong>Escenario:</strong> La aplicación web de ventas se conecta desde un servidor fuera del dominio corporativo, mientras que el personal interno debe entrar con su usuario de Windows.</p>
+<p><strong>Actividad:</strong>
+1. Configurar el servidor en <strong>modo mixto</strong>.
+2. Crear un login SQL para la aplicación (<code>app_ventas_svc</code>) y un login de grupo de Windows para el personal interno.
+3. Verificar en el log de errores de SQL Server los intentos de conexión fallidos por autenticación.</p>
+<hr />
+<h2>MÓDULO 7 — Autenticación y políticas de contraseña</h2>
+<h3>7.1 Políticas de contraseña en logins SQL</h3>
+<pre><code class="language-sql">CREATE LOGIN login_finanzas WITH PASSWORD = 'F1n@nz@s#2026',
+    CHECK_POLICY = ON,        -- aplica las políticas de complejidad de Windows
+    CHECK_EXPIRATION = ON,    -- obliga expiración periódica
+    MUST_CHANGE;               -- fuerza cambio en el primer login
+
+-- Cambiar política sobre un login existente
+ALTER LOGIN login_finanzas WITH CHECK_EXPIRATION = ON, CHECK_POLICY = ON;
+
+-- Forzar cambio de contraseña
+ALTER LOGIN login_finanzas WITH PASSWORD = 'Nuevo#Pass2026' MUST_CHANGE;
+
+-- Deshabilitar/habilitar un login (bloqueo administrativo)
+ALTER LOGIN login_finanzas DISABLE;
+ALTER LOGIN login_finanzas ENABLE;
+</code></pre>
+<h3>7.2 Bloqueo por intentos fallidos</h3>
+<p>SQL Server delega esta política en las <strong>directivas de contraseña de Windows</strong> (Local Security Policy / GPO), ya que <code>CHECK_POLICY = ON</code> hereda: longitud mínima, complejidad, historial y bloqueo de cuenta tras intentos fallidos.</p>
+<h3>7.3 Buenas prácticas</h3>
+<ul>
+<li>Nunca usar <code>sa</code> en producción; renombrarlo o deshabilitarlo.</li>
+<li>Contraseñas de servicio en un gestor de secretos (Azure Key Vault, CyberArk).</li>
+<li>Rotación periódica documentada.</li>
+<li>Principio de mínimo privilegio en cada login/usuario.</li>
+</ul>
+<h3>🔧 Caso de uso 7</h3>
+<p><strong>Escenario:</strong> Auditoría interna exige que ningún login de aplicación tenga contraseña sin expiración y que el usuario <code>sa</code> esté deshabilitado.</p>
+<p><strong>Actividad:</strong>
+1. Deshabilitar el login <code>sa</code>.
+2. Aplicar <code>CHECK_POLICY</code> y <code>CHECK_EXPIRATION</code> a todos los logins SQL existentes con un script que recorra <code>sys.sql_logins</code>.
+3. Simular el vencimiento de una contraseña y documentar el procedimiento de desbloqueo.</p>
+<pre><code class="language-sql">-- Script de verificación de cumplimiento
+SELECT name, is_disabled, is_policy_checked, is_expiration_checked
+FROM sys.sql_logins;
+</code></pre>
+<hr />
+<hr />
+<h1>NÚCLEO TEMÁTICO 3 — Integridad de los datos y administración de la base de datos</h1>
+<h2>MÓDULO 8 — Integridad de los datos</h2>
+<h3>8.1 Integridad de entidad y de dominio (constraints)</h3>
+<pre><code class="language-sql">CREATE TABLE dbo.DetalleVenta (
+    IdDetalle    INT IDENTITY PRIMARY KEY,                       -- integridad de entidad
+    IdFactura    INT NOT NULL,
+    IdProducto   INT NOT NULL,
+    Cantidad     INT NOT NULL CHECK (Cantidad &gt; 0),               -- integridad de dominio
+    PrecioUnit   DECIMAL(10,2) NOT NULL DEFAULT 0,
+    CONSTRAINT FK_Detalle_Factura FOREIGN KEY (IdFactura)         -- integridad referencial
+        REFERENCES dbo.Factura(IdFactura)
+        ON DELETE CASCADE,
+    CONSTRAINT UQ_Factura_Producto UNIQUE (IdFactura, IdProducto)
+);
+</code></pre>
+<h3>8.2 Integridad mediante triggers (reglas de negocio complejas)</h3>
+<pre><code class="language-sql">CREATE TRIGGER trg_ValidarStock ON dbo.DetalleVenta
+AFTER INSERT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    IF EXISTS (
+        SELECT 1 FROM inserted i
+        JOIN dbo.Producto p ON p.IdProducto = i.IdProducto
+        WHERE p.Stock &lt; i.Cantidad
+    )
+    BEGIN
+        RAISERROR('Stock insuficiente para completar la venta.', 16, 1);
+        ROLLBACK TRANSACTION;
+    END
+END;
+</code></pre>
+<h3>8.3 Integridad transaccional (propiedades ACID)</h3>
+<pre><code class="language-sql">BEGIN TRANSACTION;
+
+    UPDATE dbo.Producto SET Stock = Stock - 5 WHERE IdProducto = 10;
+    INSERT INTO dbo.DetalleVenta (IdFactura, IdProducto, Cantidad, PrecioUnit)
+    VALUES (1005, 10, 5, 25000);
+
+    IF @@ERROR &lt;&gt; 0
+        ROLLBACK TRANSACTION;
+    ELSE
+        COMMIT TRANSACTION;
+</code></pre>
+<p><strong>Niveles de aislamiento</strong> (controlan cómo las transacciones concurrentes se afectan entre sí):</p>
+<pre><code class="language-sql">SET TRANSACTION ISOLATION LEVEL READ COMMITTED;   -- por defecto en SQL Server
+SET TRANSACTION ISOLATION LEVEL SERIALIZABLE;      -- máxima integridad, menor concurrencia
+SET TRANSACTION ISOLATION LEVEL SNAPSHOT;          -- lecturas consistentes sin bloqueos
+</code></pre>
+<h3>🔧 Caso de uso 8.1</h3>
+<p><strong>Escenario:</strong> Dos vendedores intentan vender simultáneamente las últimas 3 unidades de un mismo producto.</p>
+<p><strong>Actividad:</strong>
+1. Crear el trigger <code>trg_ValidarStock</code>.
+2. Simular dos transacciones concurrentes desde dos pestañas de SSMS/Azure Data Studio.
+3. Probar con <code>READ COMMITTED</code> vs <code>SERIALIZABLE</code> y documentar la diferencia de comportamiento (bloqueos, deadlocks).</p>
+<hr />
+<h2>MÓDULO 9 — Administración de la base de datos</h2>
+<h3>9.1 Copias de seguridad (backup)</h3>
+<pre><code class="language-sql">-- Backup completo
+BACKUP DATABASE Ventas TO DISK = '/var/opt/mssql/backup/Ventas_Full.bak'
+WITH INIT, COMPRESSION;
+
+-- Backup diferencial
+BACKUP DATABASE Ventas TO DISK = '/var/opt/mssql/backup/Ventas_Diff.bak'
+WITH DIFFERENTIAL, COMPRESSION;
+
+-- Backup del log de transacciones (requiere modo de recuperación FULL)
+ALTER DATABASE Ventas SET RECOVERY FULL;
+BACKUP LOG Ventas TO DISK = '/var/opt/mssql/backup/Ventas_Log.trn';
+</code></pre>
+<h3>9.2 Restauración</h3>
+<pre><code class="language-sql">RESTORE DATABASE Ventas FROM DISK = '/var/opt/mssql/backup/Ventas_Full.bak'
+WITH NORECOVERY, REPLACE;
+
+RESTORE DATABASE Ventas FROM DISK = '/var/opt/mssql/backup/Ventas_Diff.bak'
+WITH NORECOVERY;
+
+RESTORE LOG Ventas FROM DISK = '/var/opt/mssql/backup/Ventas_Log.trn'
+WITH RECOVERY;
+</code></pre>
+<h3>9.3 Mantenimiento del motor</h3>
+<pre><code class="language-sql">-- Verificar integridad física y lógica de la base
+DBCC CHECKDB('Ventas') WITH NO_INFOMSGS;
+
+-- Actualizar estadísticas (mejora los planes de ejecución)
+UPDATE STATISTICS dbo.Factura;
+EXEC sp_updatestats;
+
+-- Reorganizar vs reconstruir índices según fragmentación
+ALTER INDEX ALL ON dbo.Factura REORGANIZE;             -- fragmentación 5-30%
+ALTER INDEX IX_Cliente_Correo ON dbo.Cliente REBUILD;   -- fragmentación &gt; 30%
+
+-- Diagnóstico de fragmentación
+SELECT OBJECT_NAME(ips.object_id) AS Tabla, i.name AS Indice, ips.avg_fragmentation_in_percent
+FROM sys.dm_db_index_physical_stats(DB_ID(), NULL, NULL, NULL, 'LIMITED') ips
+JOIN sys.indexes i ON i.object_id = ips.object_id AND i.index_id = ips.index_id
+WHERE ips.avg_fragmentation_in_percent &gt; 5;
+</code></pre>
+<h3>9.4 Automatización con SQL Server Agent (Jobs)</h3>
+<pre><code class="language-sql">-- SQL Server Agent existe también en Linux desde 2017+
+EXEC msdb.dbo.sp_add_job @job_name = 'Job_Backup_Diario_Ventas';
+
+EXEC msdb.dbo.sp_add_jobstep
+    @job_name = 'Job_Backup_Diario_Ventas',
+    @step_name = 'Backup completo',
+    @command = 'BACKUP DATABASE Ventas TO DISK = ''/var/opt/mssql/backup/Ventas_Full.bak'' WITH INIT, COMPRESSION;';
+
+EXEC msdb.dbo.sp_add_schedule
+    @schedule_name = 'Diario_2AM',
+    @freq_type = 4, @freq_interval = 1,
+    @active_start_time = 020000;
+
+EXEC msdb.dbo.sp_attach_schedule
+    @job_name = 'Job_Backup_Diario_Ventas', @schedule_name = 'Diario_2AM';
+
+EXEC msdb.dbo.sp_add_jobserver @job_name = 'Job_Backup_Diario_Ventas';
+</code></pre>
+<blockquote>
+<p>En entornos de producción se recomienda el toolkit gratuito <strong>Ola Hallengren Maintenance Solution</strong>, estándar de facto para automatizar backups, <code>CHECKDB</code> y mantenimiento de índices.</p>
+</blockquote>
+<h3>9.5 Monitoreo básico</h3>
+<pre><code class="language-sql">-- Sesiones activas y bloqueos
+SELECT session_id, status, blocking_session_id, wait_type, command
+FROM sys.dm_exec_requests
+WHERE session_id &gt; 50;
+
+-- Consultas más costosas
+SELECT TOP 10 qs.total_worker_time/qs.execution_count AS CPU_Promedio,
+       qs.execution_count, SUBSTRING(st.text, 1, 200) AS Consulta
+FROM sys.dm_exec_query_stats qs
+CROSS APPLY sys.dm_exec_sql_text(qs.sql_handle) st
+ORDER BY CPU_Promedio DESC;
+
+-- Espacio usado por base de datos
+EXEC sp_spaceused;
+</code></pre>
+<h3>🔧 Caso de uso 9</h3>
+<p><strong>Escenario:</strong> "TecnoAndina S.A." exige un plan de continuidad: backup completo diario a las 2:00 a.m., backup diferencial cada 6 horas, log cada 15 minutos, y verificación semanal de integridad con <code>DBCC CHECKDB</code>. Además, el gerente de TI pide un reporte mensual de las 10 consultas más lentas.</p>
+<p><strong>Actividad:</strong>
+1. Configurar el modo de recuperación <code>FULL</code> en <code>Ventas</code>.
+2. Crear los 3 jobs de backup (full, diferencial, log) con <code>SQL Server Agent</code>.
+3. Simular una falla: borrar la base y restaurarla completa hasta un punto en el tiempo usando <code>STOPAT</code>.
+4. Ejecutar el script de monitoreo de consultas costosas y documentar los 3 índices que recomendarías crear.</p>
+<hr />
+<h2>PROYECTO INTEGRADOR FINAL</h2>
+<p><strong>Contexto:</strong> "TecnoAndina S.A." solicita implementar de extremo a extremo una base de datos <code>Ventas</code> con:</p>
+<ol>
+<li>Instancia nombrada con collation en español y modo de autenticación mixto.</li>
+<li>Modelo lógico con al menos: tabla particionada por año, una secuencia para folios, un sinónimo, una vista indexada y un snapshot de respaldo mensual.</li>
+<li>Particionamiento de la tabla de transacciones con mantenimiento (SPLIT al iniciar un nuevo año).</li>
+<li>TDE activo, enmascaramiento dinámico sobre datos personales y auditoría de cambios.</li>
+<li>Tres roles de base de datos (vendedor, supervisor, auditor) con privilegios diferenciados, probados con <code>EXECUTE AS</code>.</li>
+<li>Políticas de contraseña obligatorias en todos los logins SQL y <code>sa</code> deshabilitado.</li>
+<li>Reglas de integridad: constraints completos, un trigger de negocio y una prueba de niveles de aislamiento.</li>
+<li>Plan de administración: backups full/diferencial/log automatizados con Agent, <code>DBCC CHECKDB</code> semanal y un reporte de las consultas más costosas.</li>
+</ol>
+<p><strong>Entregable:</strong> Script <code>.sql</code> consolidado + documento de una página explicando las decisiones de seguridad e integridad tomadas y su justificación frente a confidencialidad, integridad y disponibilidad.</p>
+<hr />
+<h2>Rúbrica sugerida de evaluación</h2>
+<table>
+<thead>
+<tr>
+<th>Criterio</th>
+<th>Peso</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Instalación y configuración correcta de la instancia (Windows o Linux)</td>
+<td>10%</td>
+</tr>
+<tr>
+<td>Estructuras lógicas completas y funcionales</td>
+<td>15%</td>
+</tr>
+<tr>
+<td>Particionamiento correctamente implementado y verificado</td>
+<td>10%</td>
+</tr>
+<tr>
+<td>Seguridad: cifrado, enmascaramiento y auditoría</td>
+<td>15%</td>
+</tr>
+<tr>
+<td>Gestión de logins, usuarios, roles y privilegios</td>
+<td>15%</td>
+</tr>
+<tr>
+<td>Políticas de autenticación y contraseña</td>
+<td>10%</td>
+</tr>
+<tr>
+<td>Integridad de datos (constraints, triggers, transacciones ACID)</td>
+<td>12%</td>
+</tr>
+<tr>
+<td>Administración: backup/restore, mantenimiento y monitoreo</td>
+<td>13%</td>
+</tr>
+</tbody>
+</table></body></html>

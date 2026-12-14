@@ -32,6 +32,11 @@ Versión interactiva (laboratorio y quiz): https://diana1011434.github.io/Base-d
 | 60 min | Laboratorio: restricciones en acción |
 | 15 min | Quiz |
 
+## ¿Dónde se usa esto?
+
+- **Planear antes de crear:** En producción una base se crea pensando en su crecimiento: tamaño inicial, crecimiento en MB y discos separados para datos y log.
+- **Integridad en el motor:** Aunque la aplicación tenga errores, las restricciones de la base impiden guardar datos inválidos.
+
 ## Explicación
 
 ### CREATE DATABASE
@@ -49,6 +54,38 @@ Contenedores lógicos de objetos: `ventas.facturas`, `rrhh.empleados`. Facilitan
 ### Tipos y restricciones
 
 Escoge el tipo más pequeño que sirva (`INT`, `DECIMAL(12,2)` para dinero, `NVARCHAR` para texto con tildes, `DATE`). Las restricciones protegen la integridad aunque la aplicación falle.
+
+## Diagrama: Archivos y grupos de archivos de una base
+
+```mermaid
+flowchart TD
+  DB[("Base Tienda")] --> FG1["Grupo PRIMARY"]
+  DB --> FG2["Grupo HISTORICO"]
+  DB --> LOG["Log: Tienda_log.ldf"]
+  FG1 --> F1["Tienda.mdf"]
+  FG2 --> F2["Tienda_hist.ndf (otro disco)"]
+```
+
+## Diagrama: Esquemas y tablas
+
+En SQL Server se crean como ventas.clientes y ventas.facturas.
+
+```mermaid
+erDiagram
+  CLIENTES ||--o{ FACTURAS : genera
+  CLIENTES {
+    int id PK
+    string documento UK
+    string nombre
+    string ciudad
+  }
+  FACTURAS {
+    int id PK
+    int id_cliente FK
+    datetime fecha
+    decimal total
+  }
+```
 
 ## Código de ejemplo
 
@@ -85,6 +122,94 @@ CREATE TABLE ventas.facturas (
 );
 ```
 
+## Ejemplos resueltos
+
+### Ejemplo 1: Restricciones con nombre
+
+Nombrar las restricciones facilita leer los errores y mantenerlas.
+
+```sql
+ALTER TABLE ventas.facturas
+    ADD CONSTRAINT CK_facturas_total CHECK (total >= 0);
+
+ALTER TABLE ventas.facturas
+    ADD CONSTRAINT FK_facturas_clientes
+    FOREIGN KEY (id_cliente) REFERENCES ventas.clientes(id)
+    ON DELETE NO ACTION ON UPDATE CASCADE;
+
+-- Ver las restricciones de una tabla
+SELECT name, type_desc FROM sys.objects
+WHERE parent_object_id = OBJECT_ID('ventas.facturas');
+```
+
+**Por qué funciona:** ON DELETE NO ACTION impide borrar un cliente que tiene facturas.
+
+## Ejercicios de práctica (7)
+
+Intenta cada uno antes de abrir la solución.
+
+### Básico
+
+1. ¿Qué extensión tienen el archivo primario, los secundarios y el log?
+
+<details><summary>Ver solución</summary>
+
+.mdf, .ndf, .ldf.
+
+</details>
+
+2. ¿Qué tipo de dato usarías para: documento, nombre con tildes, fecha de nacimiento, valor en pesos?
+
+<details><summary>Ver solución</summary>
+
+VARCHAR(15), NVARCHAR(60), DATE, DECIMAL(14,2).
+
+</details>
+
+### Intermedio
+
+3. Crea la base Colegio con un archivo de datos de 50 MB que crece 25 MB y un log de 20 MB.
+
+<details><summary>Ver solución</summary>
+
+Ver el código de ejemplo de la semana y ajusta nombres y tamaños.
+
+</details>
+
+4. Crea el esquema academico y las tablas estudiantes y matriculas con sus restricciones.
+
+<details><summary>Ver solución</summary>
+
+PK en ambas, FK de matriculas a estudiantes, CHECK en la nota (0 a 5).
+
+</details>
+
+5. Agrega una restricción UNIQUE al correo de estudiantes.
+
+<details><summary>Ver solución</summary>
+
+`ALTER TABLE academico.estudiantes ADD CONSTRAINT UQ_est_correo UNIQUE (correo);`
+
+</details>
+
+### Avanzado
+
+6. Agrega un grupo de archivos HISTORICO y crea en él la tabla matriculas_2025.
+
+<details><summary>Ver solución</summary>
+
+`ALTER DATABASE Colegio ADD FILEGROUP HISTORICO; ALTER DATABASE Colegio ADD FILE (…) TO FILEGROUP HISTORICO; CREATE TABLE … ON HISTORICO;`
+
+</details>
+
+7. Escribe el script completo (idempotente) que cree la base de tu proyecto solo si no existe.
+
+<details><summary>Ver solución</summary>
+
+`IF DB_ID('Proyecto') IS NULL CREATE DATABASE Proyecto …`
+
+</details>
+
 ## Taller en clase
 
 1. Crea en tu servidor la base del proyecto con archivos de datos y de log definidos y crecimiento en MB.
@@ -108,3 +233,5 @@ CREATE DATABASE y CREATE TABLE en Transact-SQL (Microsoft Learn).
 
 - [CREATE DATABASE (Microsoft Learn)](https://learn.microsoft.com/es-es/sql/t-sql/statements/create-database-transact-sql)
 - [Buscar en YouTube: crear base de datos sql server archivos mdf ldf](https://www.youtube.com/results?search_query=crear+base+de+datos+sql+server+archivos+mdf+ldf)
+- [Buscar en YouTube: crear base de datos sql server filegroups](https://www.youtube.com/results?search_query=crear+base+de+datos+sql+server+filegroups)
+- [Buscar en YouTube: restricciones sql primary foreign check](https://www.youtube.com/results?search_query=restricciones+sql+primary+foreign+check)
